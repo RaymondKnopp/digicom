@@ -99,3 +99,7 @@ The solutions are generated together with the student notebook by
 `lab/solutions/make_lab3_data.py` (its ground truth is the answer to Question 10).
 That directory is listed in `.gitignore` and must never be committed. Edit the
 questions there, then run it to regenerate both notebooks.
+
+## Licence
+
+[CC0 1.0 Universal](LICENSE): public domain, reuse freely.
