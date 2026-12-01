@@ -558,52 +558,217 @@ def prach_rx():
 
 def detection_performance():
     from scipy import stats
+    from scipy.optimize import brentq
     from scipy.special import gammaincc, gammainc
     nlag, pfa = 1024, 1e-3
-    fig, axs = plt.subplots(1, 2, figsize=(10, 3.6))
-    g_db = np.linspace(8, 16, 200)
-    for n, col in ((1, C["dl"]), (2, C["ul"])):
-        p = np.minimum(1, nlag * gammaincc(n, 10 ** (g_db / 10)))
-        axs[0].semilogy(g_db, p, color=col, lw=1.8,
-                        label=f"{n} RX antenna{'s' if n > 1 else ''}")
+    ants = ((1, C["dl"]), (2, C["ul"]), (4, C["accent"]))
+
+    def thr(n):          # threshold on sum_i |c_i|^2 / sigma^2 for P_fa = 1e-3 per root
+        return brentq(lambda g: nlag * gammaincc(n, g) - pfa, 0.1, 200)
+
+    fig, axs = plt.subplots(1, 2, figsize=(11.5, 3.7), gridspec_kw={"width_ratios": [1, 1.1]})
+    g_db = np.linspace(4, 14, 300)
+    for n, col in ants:
+        g = n * 10 ** (g_db / 10)
+        axs[0].semilogy(g_db, np.minimum(1, nlag * gammaincc(n, g)), color=col, lw=1.8,
+                        label=f"{n} RX antenna{'s' if n > 1 else ''}: "
+                              f"{10 * np.log10(thr(n) / n):.1f} dB")
     axs[0].axhline(pfa, color=GREY, ls=":", lw=1)
-    axs[0].axvline(10 * np.log10(np.log(nlag / pfa)), color=C["dl"], ls="--", lw=0.8)
-    axs[0].text(11.55, 0.2, "11.4 dB", fontsize=FS_S, color=C["dl"])
     axs[0].set_ylim(1e-5, 1.5)
-    axs[0].set_xlabel(r"threshold $\gamma$ / mean noise power per antenna [dB]",
+    axs[0].set_xlabel(r"threshold / mean combined noise $N_{rx}\sigma_c^2$ [dB]",
                       fontsize=FS_S + 1)
     axs[0].set_ylabel("false alarm per root", fontsize=FS_S + 1)
-    axs[0].set_title(r"noise only: $P_{fa} \approx 1024\, P(|c|^2 > \gamma)$",
-                     fontsize=FS_S + 1)
-    axs[0].legend(fontsize=FS_S)
+    axs[0].set_title(r"noise only: $\sum_{ant}|c|^2$ is Gamma($N_{rx}$); "
+                     r"threshold for $P_{fa}=10^{-3}$", fontsize=FS_S + 0.5)
+    axs[0].legend(fontsize=FS_S - 0.5, loc="lower left")
 
-    snr = np.linspace(-30, 6, 300)
+    snr = np.linspace(-30, 6, 400)
     gbar = L_RA * 10 ** (snr / 10)
-    for n, col in ((1, C["dl"]), (2, C["ul"])):
-        lo, hi = 0.0, 100.0
-        for _ in range(100):           # threshold for P_fa = 1e-3 with n antennas
-            mid = (lo + hi) / 2
-            lo, hi = (mid, hi) if nlag * gammaincc(n, mid) > pfa else (lo, mid)
-        gam = hi
+    for n, col in ants:
+        gam = thr(n)
         awgn = stats.ncx2.cdf(2 * gam, 2 * n, 2 * n * gbar)
         ray = gammainc(n, gam / (1 + gbar))
-        axs[1].semilogy(snr, awgn, color=col, lw=1.8, ls="--",
-                        label=f"AWGN, {n} ant.")
-        axs[1].semilogy(snr, ray, color=col, lw=1.8, label=f"Rayleigh, {n} ant.")
-    axs[1].text(-29, 2e-3, "Rayleigh 1 ant.: slope 1/SNR\n2 antennas: 1/SNR²",
-                fontsize=FS_S - 0.5, color=INK)
+        s_a = brentq(lambda x: stats.ncx2.cdf(2 * gam, 2 * n, 2 * n * L_RA * 10 ** (x / 10)) - 1e-2, -40, 20)
+        s_r = brentq(lambda x: gammainc(n, gam / (1 + L_RA * 10 ** (x / 10))) - 1e-2, -40, 40)
+        axs[1].semilogy(snr, awgn, color=col, lw=1.6, ls="--",
+                        label=f"AWGN, {n} ant. ({s_a:.1f} dB)")
+        axs[1].semilogy(snr, ray, color=col, lw=1.8,
+                        label=f"Rayleigh, {n} ant. ({s_r:.1f} dB)")
+    axs[1].axhline(1e-2, color=GREY, ls=":", lw=1)
     axs[1].set_ylim(1e-3, 1.2)
     axs[1].set_xlim(-30, 6)
-    axs[1].set_xlabel("SNR in the PRACH band [dB]", fontsize=FS_S + 1)
+    axs[1].set_xlabel("SNR per antenna in the PRACH band [dB]", fontsize=FS_S + 1)
     axs[1].set_ylabel("missed detection", fontsize=FS_S + 1)
-    axs[1].set_title(r"$P_{fa} = 10^{-3}$, mean peak $= 839 \times$ SNR",
-                     fontsize=FS_S + 1)
-    axs[1].legend(fontsize=FS_S - 0.5, loc="upper right")
+    axs[1].set_title(r"non-coherent combining of the antennas", fontsize=FS_S + 0.5)
+    axs[1].legend(fontsize=FS_S - 1, loc="upper left", bbox_to_anchor=(1.01, 1.0),
+                  title="SNR at 1 % miss", title_fontsize=FS_S - 1)
     for a in axs:
         a.grid(True, which="both", lw=0.3)
         _plain(a)
     fig.tight_layout()
     save(fig, "detection_performance")
+
+
+
+# --------------------------------------------------------------------------
+# PUCCH format 3 (DigiCom Lab 4)
+# --------------------------------------------------------------------------
+def _pi2bpsk(b):
+    i = np.arange(len(b))
+    return np.exp(1j * np.pi / 2 * (i % 2)) * ((1 - 2 * b) + 1j * (1 - 2 * b)) / np.sqrt(2)
+
+
+def pucch_chain():
+    fig, ax = canvas(10, 3.6, y0=4.0)
+    h, y1, y2 = 8.0, 30.0, 9.0
+    row1 = [("UCI bits\n$a_0 \\ldots a_{K-1}$", "K = 3…11\n(HARQ-ACK, SR, CSI)"),
+            ("Reed–Muller\n(32, K)", "TS 38.212 §5.3.3.3\n32 coded bits"),
+            ("Rate matching\n(repetition)", "$f_i = c_{i\\,\\mathrm{mod}\\,32}$\nE bits"),
+            ("Scrambling", "Gold sequence,\n$c_{init} = n_{RNTI}2^{15} + n_{ID}$")]
+    row2 = [("π/2-BPSK", "1 bit / symbol,\n±90° transitions"),
+            ("DFT-precoding\n12 points / symbol", "transform precoding\n(SC-FDMA)"),
+            ("Mapping +\nDMRS", "DMRS symbols, two hops\nat both carrier edges"),
+            ("OFDM\nIDFT + CP", "2048 points,\n61.44 Ms/s")]
+    w, g = 19.0, 5.0
+    for r, (row, y) in enumerate(((row1, y1), (row2, y2))):
+        for i, (t, n) in enumerate(row):
+            x = 3.0 + i * (w + g)
+            box(ax, x, y, w, h, t, fc=lighten(C["ul"], 0.6), rounded=True, fs=FS_S + 0.5)
+            ax.text(x + w / 2, y - 0.8, n, ha="center", va="top", fontsize=FS_S - 0.5,
+                    color=GREY, linespacing=1.3)
+            if i < 3:
+                arrow(ax, x + w, y + h / 2, x + w + g, y + h / 2)
+    xl = 3.0 + 3 * (w + g) + w / 2
+    polyarrow(ax, [(xl, y1), (xl, 23.5), (3.0 + w / 2, 23.5), (3.0 + w / 2, y2 + h)])
+    save(fig, "pucch_chain")
+
+
+def pucch_grid():
+    fig, axs = plt.subplots(1, 2, figsize=(10, 3.8))
+    for ax, ds, title in ((axs[0], (3, 10), "2 DMRS symbols (3, 10)"),
+                          (axs[1], (1, 5, 8, 12), "4 DMRS symbols (1, 5, 8, 12): additionalDMRS")):
+        ax.add_patch(Rectangle((0, 0), 14, 10, fc=LIGHT, ec=GREY, lw=0.6))
+        for l in range(14):
+            y = 0 if l < 7 else 9
+            fc = C["dmrs"] if l in ds else C["pusch"]
+            ax.add_patch(Rectangle((l, y), 1, 1, fc=fc, ec="white", lw=0.8))
+        for l in range(15):
+            ax.plot([l, l], [0, 10], color="white", lw=0.4)
+        ax.text(3.5, 1.5, "first hop: PRB 0", ha="center", fontsize=FS_S)
+        ax.text(10.5, 8.3, "second hop: PRB 132", ha="center", va="top", fontsize=FS_S)
+        ax.text(7, 5, "PUSCH / other UEs\n(131 PRBs)", ha="center", va="center",
+                fontsize=FS_S, color=GREY)
+        ax.set_xlim(0, 14)
+        ax.set_ylim(0, 10)
+        ax.set_xticks(np.arange(14) + 0.5)
+        ax.set_xticklabels(range(14), fontsize=FS_S - 1)
+        ax.set_yticks([0.5, 9.5])
+        ax.set_yticklabels(["PRB 0", "PRB 132"], fontsize=FS_S)
+        ax.set_xlabel("OFDM symbol (slot of 14)", fontsize=FS_S)
+        ax.set_title(title, fontsize=FS_S + 1)
+    axs[0].add_patch(Rectangle((0.2, 3.2), 0.6, 0.6, fc=C["dmrs"]))
+    axs[0].text(1.0, 3.5, "DMRS", va="center", fontsize=FS_S)
+    axs[0].add_patch(Rectangle((3.2, 3.2), 0.6, 0.6, fc=C["pusch"]))
+    axs[0].text(4.0, 3.5, "UCI (DFT-precoded π/2-BPSK)", va="center", fontsize=FS_S)
+    fig.tight_layout()
+    save(fig, "pucch_grid")
+
+
+def pi2bpsk_papr():
+    rng = np.random.default_rng(1)
+    fig, axs = plt.subplots(1, 4, figsize=(11, 3.0),
+                            gridspec_kw={"width_ratios": [1, 1, 1, 1.9]})
+    bits = rng.integers(0, 2, 24)
+    seqs = ((1 - 2.0 * bits, "BPSK"),
+            (((1 - 2 * bits[0::2]) + 1j * (1 - 2 * bits[1::2])) / np.sqrt(2), "QPSK"),
+            (_pi2bpsk(bits), "π/2-BPSK"))
+    for ax, (sq, t) in zip(axs, seqs):
+        sq = np.asarray(sq, complex)
+        ax.plot(sq.real, sq.imag, "-o", ms=3, lw=0.8, color=C["dl"])
+        ax.plot([0], [0], "x", color=C["accent"])
+        ax.set_aspect("equal")
+        ax.set_xlim(-1.3, 1.3)
+        ax.set_ylim(-1.3, 1.3)
+        ax.set_title(t, fontsize=FS_S + 1)
+        ax.set_xticks([])
+        ax.set_yticks([])
+    th = np.linspace(0, 10, 201)
+    for kind, lab, col in (("pi2", "π/2-BPSK + DFT", C["ul"]), ("qpsk", "QPSK + DFT", C["dl"]),
+                           ("ofdm", "QPSK OFDM", C["accent"])):
+        p = []
+        for _ in range(150):
+            b = rng.integers(0, 2, 288)
+            d = _pi2bpsk(b[:144]) if kind == "pi2" else ((1 - 2 * b[0::2]) + 1j * (1 - 2 * b[1::2])) / np.sqrt(2)
+            for j in range(12):
+                dj = d[12 * j:12 * j + 12]
+                Z = dj if kind == "ofdm" else np.fft.fft(dj) / np.sqrt(12)
+                X = np.zeros(2048, complex)
+                X[np.arange(12)] = Z
+                p.append(np.abs(np.fft.ifft(X)) ** 2)
+        p = np.concatenate(p)
+        p /= p.mean()
+        axs[3].semilogy(th, np.maximum([(10 * np.log10(p + 1e-30) > t).mean() for t in th], 1e-6),
+                        color=col, lw=1.8, label=lab)
+    axs[3].set_ylim(1e-4, 1.2)
+    axs[3].grid(True, which="both", lw=0.3)
+    axs[3].legend(fontsize=FS_S - 0.5)
+    axs[3].set_xlabel("instantaneous power / mean [dB]", fontsize=FS_S)
+    axs[3].set_title("1 PRB: CCDF of the power", fontsize=FS_S + 1)
+    _plain(axs[3])
+    fig.tight_layout()
+    save(fig, "pi2bpsk_papr")
+
+
+def pucch_receivers():
+    fig, ax = canvas(10, 4.4)
+    h = 7.0
+    box(ax, 2, 18, 13, h, "FFT per symbol,\nextract the PRB\nof each hop", fc=lighten(C["dl"], 0.75),
+        rounded=True, fs=FS_S)
+    # ML branch
+    yA, yB = 31.0, 6.0
+    ml = [("for each message m:\n$\\mathbf{x}_{m,j}$ = data + DMRS", 22), ("correlate per hop\n$\\mathbf{x}_{m,j}^H\\mathbf{y}_j$", 44),
+          ("$\\sum_j |\\cdot|^2$", 64), ("argmax\nover $2^K$", 82)]
+    for t, x in ml:
+        box(ax, x, yA, 16 if x < 60 else 12, h, t, fc=lighten(C["ul"], 0.6), rounded=True, fs=FS_S - 0.5)
+    coh = [("$\\hat h_j$ from\nDMRS (LS)", 22), ("$\\hat h_j^* Y$, IDFT,\nderotate, descramble", 40),
+           ("combine the\nrepetitions: L(n)", 60), ("soft ML decoding\nargmax $\\sum_n L(n)(1-2c_{m,n})$", 78)]
+    for t, x in coh:
+        box(ax, x, yB, 17 if x < 75 else 20, h, t, fc=lighten(C["pdsch"], 0.4), rounded=True, fs=FS_S - 0.5)
+    for (_, x0), (_, x1) in zip(ml[:-1], ml[1:]):
+        arrow(ax, x0 + (16 if x0 < 60 else 12), yA + h / 2, x1, yA + h / 2, ms=8)
+    for (_, x0), (_, x1) in zip(coh[:-1], coh[1:]):
+        arrow(ax, x0 + 17, yB + h / 2, x1, yB + h / 2, ms=8)
+    polyarrow(ax, [(15, 23), (18.5, 23), (18.5, yA + h / 2), (22, yA + h / 2)])
+    polyarrow(ax, [(15, 20), (18.5, 20), (18.5, yB + h / 2), (22, yB + h / 2)])
+    ax.text(22, yA + h + 1.2, "maximum likelihood, non-coherent (no channel estimate)",
+            fontsize=FS_S, weight="bold", color=C["pusch"])
+    ax.text(22, yB + h + 1.2, "coherent: channel estimate from the DMRS (as in Lab 2)",
+            fontsize=FS_S, weight="bold", color=C["dl"])
+    save(fig, "pucch_receivers")
+
+
+def hopping_diversity():
+    from scipy.special import gammainc
+    g_db = np.linspace(-30, 10, 300)
+    g = 10 ** (g_db / 10)
+    fig, ax = plt.subplots(figsize=(6.5, 3.6))
+    for n, col, lab in ((1, C["dl"], "no hopping: one Rayleigh gain $|h|^2$"),
+                        (2, C["ul"], r"hopping: $(|h_0|^2 + |h_1|^2)/2$"),
+                        (4, C["accent"], "4 independent gains (e.g. 2 hops × 2 antennas)")):
+        ax.semilogy(g_db, gammainc(n, n * g), color=col, lw=1.8, label=lab)
+    ax.set_ylim(1e-4, 40)
+    ax.set_xlim(-25, 8)
+    ax.set_yticks([1e-4, 1e-3, 1e-2, 1e-1, 1])
+    ax.spines["left"].set_bounds(1e-4, 1)
+    ax.grid(True, which="both", lw=0.3)
+    ax.set_xlabel("effective channel gain / mean [dB]", fontsize=FS_S + 1)
+    ax.set_ylabel("probability (outage)", fontsize=FS_S + 1)
+    ax.legend(fontsize=FS_S - 0.5, loc="upper left")
+    ax.text(-8, 1.5e-4, "slope: 10× per 10 dB with 1 gain,\n100× per 10 dB with 2",
+            fontsize=FS_S - 0.5)
+    _plain(ax)
+    fig.tight_layout()
+    save(fig, "hopping_diversity")
 
 
 def main():
@@ -616,7 +781,8 @@ def main():
         os.makedirs(PNG_DIR, exist_ok=True)
     for f in (ra_procedure, timing_advance, prach_tx, prach_format0,
               zc_correlation, prach_spectrum, papr_ccdf, prach_rx,
-              detection_performance):
+              detection_performance, pucch_chain, pucch_grid, pi2bpsk_papr,
+              pucch_receivers, hopping_diversity):
         f()
         print("wrote", f.__name__ + ".svg")
 

@@ -229,8 +229,15 @@ The gNB estimates $\sigma_c^2$ from the profile itself, e.g. with the **median**
 
 - **False alarm**: noise exceeds $\gamma\,\sigma_c^2$ at one lag with probability $e^{-\gamma}$. Over the 1024 lags of a root, $P_{fa} \approx 1024\, e^{-\gamma}$. For $P_{fa} = 10^{-3}$ (the 3GPP test value): $\gamma = \ln(1024/10^{-3}) = 13.8$, i.e. **11.4 dB**.
 - **Missed detection**: the peak $|h|^2 \bar\gamma$ (with $\bar\gamma \approx 839\cdot\mathrm{SNR}$) falls below $\gamma$. In Rayleigh fading, $P_{miss} = 1 - e^{-\gamma/\bar\gamma} \approx \gamma/\bar\gamma$: it only improves by 10× for every 10 dB.
+- **$N_{rx}$ antennas**: sum the $|c|^2$ of the antennas. The noise-only sum is Gamma($N_{rx}$), so the threshold relative to $N_{rx}\sigma_c^2$ drops (11.4 → 9.2 → 7.3 dB for 1, 2, 4). AWGN: ~2.5 dB per doubling (3 dB minus the non-coherent combining loss); Rayleigh: diversity, slope $\mathrm{SNR}^{-N_{rx}}$.
 
-![h:330](../figures/detection_performance.svg)
+---
+
+## Threshold and detection performance — figure
+
+![w:1160](../figures/detection_performance.svg)
+
+Left: false alarm vs threshold. Right: missed detection at $P_{fa} = 10^{-3}$ per root, mean peak $= 839 \times$ SNR per antenna.
 
 ---
 
