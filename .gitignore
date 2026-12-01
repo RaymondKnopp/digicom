@@ -1,0 +1,12 @@
+# Lab solutions and the generator of the test signals: never publish
+lab/solutions/
+
+# Original slide decks (contain copied 3GPP figures)
+slides_orig/
+
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+
+# Slides generated with Marp
+lectures/*.html
